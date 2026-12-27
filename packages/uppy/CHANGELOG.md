@@ -1,5 +1,12 @@
 # uppy
 
+## 6.0.11
+
+### Patch Changes
+
+- Updated dependencies [04cd762]
+  - @uppy/core@6.5.1
+
 ## 6.0.10
 
 ### Patch Changes
