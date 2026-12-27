@@ -14,10 +14,8 @@ type GooglePickerSnapshot = {
   accessToken: string | null | undefined
 }
 
-type SvelteGooglePickerSnapshot = GooglePickerSnapshot & {
-  show: () => Promise<void>
-  logout: () => Promise<void>
-}
+type SvelteGooglePickerSnapshot = GooglePickerSnapshot &
+  Omit<ReturnType<typeof createGooglePickerController>, 'init' | 'reset'>
 
 export function useGooglePicker({
   pickerType,
@@ -32,7 +30,7 @@ export function useGooglePicker({
 
   const { subscribe, getSnapshot } = store
 
-  const { reset, init, show, logout } = createGooglePickerController({
+  const { reset, init, ...rest } = createGooglePickerController({
     uppy: ctx.uppy,
     pickerType,
     store,
@@ -58,7 +56,6 @@ export function useGooglePicker({
     get accessToken() {
       return state.value.accessToken
     },
-    show,
-    logout,
+    ...rest,
   }
 }

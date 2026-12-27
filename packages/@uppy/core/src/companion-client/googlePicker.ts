@@ -158,11 +158,11 @@ async function isTokenValid(
 async function authorize({
   pickerType,
   clientId,
-  accessToken,
+  prompt = '',
 }: {
   pickerType: PickerType
   clientId: string
-  accessToken?: string | null | undefined
+  prompt?: '' | 'select_account'
 }): Promise<string> {
   const response = await new Promise<google.accounts.oauth2.TokenResponse>(
     (resolve, reject) => {
@@ -180,14 +180,7 @@ async function authorize({
         error_callback: reject,
       })
 
-      if (accessToken === null) {
-        // Prompt the user to select a Google Account and ask for consent to share their data
-        // when establishing a new session.
-        tokenClient.requestAccessToken({ prompt: 'consent' })
-      } else {
-        // Skip display of account chooser and consent dialog for an existing session.
-        tokenClient.requestAccessToken({ prompt: '' })
-      }
+      tokenClient.requestAccessToken({ prompt })
     },
   )
 
@@ -567,6 +560,10 @@ async function pollPickingSession({
         )
         if (!response.ok) throw new Error('Failed to get session')
         const json: PickingSession = await response.json()
+        const isCurrentSession = () =>
+          getPickingSession() === pickingSession &&
+          getAccessToken() === accessToken
+        if (!isCurrentSession()) continue
         if (json.mediaItemsSet) {
           // console.log('User picked!', json)
           const resolvedPhotos = await resolvePickedPhotos({
@@ -574,11 +571,12 @@ async function pollPickingSession({
             pickingSession,
             signal,
           })
+          if (!isCurrentSession()) continue
           onPickingSessionClear()
           onFilesPicked(resolvedPhotos, accessToken)
         }
         if (pickingSession.pollingConfig.timeoutIn === '0s') {
-          onPickingSessionClear()
+          if (isCurrentSession()) onPickingSessionClear()
         }
       }
     } catch (err) {
@@ -766,16 +764,16 @@ export function createGooglePickerController({
   // calls show() on mount and its button can call it again before `loading`
   // renders; without this, each call opens its own picker. The guard ends once
   // the picker is shown, so it can be opened again after it closes.
-  function showPicker(): Promise<void> {
+  function startShow(selectAccount: boolean): Promise<void> {
     if (pendingShow) return pendingShow
-    const show = runShowPicker().finally(() => {
+    const show = runShowPicker(selectAccount).finally(() => {
       if (pendingShow === show) pendingShow = undefined
     })
     pendingShow = show
     return show
   }
 
-  async function runShowPicker() {
+  async function runShowPicker(selectAccount: boolean) {
     const ready = init()
     // init() has set this flow's controller synchronously by now.
     const { signal } = abortController
@@ -783,8 +781,15 @@ export function createGooglePickerController({
     if (signal.aborted) return
 
     let newAccessToken = store.getSnapshot().accessToken
+    const prompt = selectAccount ? 'select_account' : ''
 
-    const doShowPicker = async (token: string) => {
+    const commitToken = (token: string) => {
+      if (store.getSnapshot().accessToken !== token) {
+        setAccessToken(token)
+      }
+    }
+
+    const doShowPicker = async (token: string, reuseSession: boolean) => {
       // reset() may have run while the user authorized.
       signal.throwIfAborted()
       if (pickerType === 'drive') {
@@ -814,11 +819,14 @@ export function createGooglePickerController({
       } else {
         // photos
         const onPickingSessionChange = (newPickingSession: PickingSession) => {
+          if (signal.aborted) return
           pickingSession = newPickingSession
+          // Pair the new Photos session with its token once session creation succeeds.
+          commitToken(token)
         }
         await showPhotosPicker({
           token,
-          pickingSession,
+          pickingSession: reuseSession ? pickingSession : undefined,
           onPickingSessionChange,
           signal,
         })
@@ -832,24 +840,27 @@ export function createGooglePickerController({
         // Don't open an auth popup for a flow reset while the scripts loaded.
         signal.throwIfAborted()
 
-        if (newAccessToken == null) {
-          newAccessToken = await authorize({ clientId, pickerType })
+        if (selectAccount || newAccessToken == null) {
+          newAccessToken = await authorize({ clientId, pickerType, prompt })
         }
         if (newAccessToken == null) throw new Error()
 
-        await doShowPicker(newAccessToken)
-        setAccessToken(newAccessToken)
+        await doShowPicker(newAccessToken, !selectAccount)
+        signal.throwIfAborted()
+        commitToken(newAccessToken)
       } catch (err) {
         if (err instanceof InvalidTokenError) {
           uppy.log('Token is invalid or expired, reauthenticating')
           newAccessToken = await authorize({
             pickerType,
-            accessToken: newAccessToken,
             clientId,
+            prompt,
           })
-          // now try again:
-          await doShowPicker(newAccessToken)
-          setAccessToken(newAccessToken)
+          if (newAccessToken == null) throw new Error()
+          // Never reuse a stale Photos session after reauthenticating.
+          await doShowPicker(newAccessToken, false)
+          signal.throwIfAborted()
+          commitToken(newAccessToken)
         } else {
           throw err
         }
@@ -864,7 +875,9 @@ export function createGooglePickerController({
       ) {
         // user closed the auth popup, ignore
       } else {
-        setAccessToken(null)
+        if (!selectAccount) {
+          setAccessToken(null)
+        }
         uppy.log(err)
       }
     } finally {
@@ -892,7 +905,8 @@ export function createGooglePickerController({
 
   return {
     init,
-    show: showPicker,
+    show: () => startShow(false),
+    switchAccount: () => startShow(true),
     reset,
     logout,
   }

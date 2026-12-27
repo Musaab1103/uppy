@@ -158,20 +158,37 @@ export default function GooglePickerView({
       <button
         type="button"
         className="uppy-u-reset uppy-c-btn uppy-c-btn-primary"
-        style={{ display: 'block', marginBottom: '1em' }}
+        style={{ display: 'block', marginInline: 'auto', marginBottom: '1em' }}
         disabled={googlePicker.loading}
         onClick={googlePicker.show}
       >
         {pickerType === 'drive' ? i18n('pickFiles') : i18n('pickPhotos')}
       </button>
-      <button
-        type="button"
-        className="uppy-u-reset uppy-c-btn"
-        disabled={googlePicker.loading}
-        onClick={googlePicker.logout}
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'center',
+          flexWrap: 'wrap',
+          gap: '1em',
+        }}
       >
-        {i18n('logOut')}
-      </button>
+        <button
+          type="button"
+          className="uppy-u-reset uppy-c-btn"
+          disabled={googlePicker.loading}
+          onClick={googlePicker.switchAccount}
+        >
+          {i18n('switchAccount')}
+        </button>
+        <button
+          type="button"
+          className="uppy-u-reset uppy-c-btn"
+          disabled={googlePicker.loading}
+          onClick={googlePicker.logout}
+        >
+          {i18n('logOut')}
+        </button>
+      </div>
     </div>
   )
 }
